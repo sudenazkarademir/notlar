@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Not Uygulaması</title>
+  <style>
+    :root {
+      --bg: #f5f5f0;
+      --card: #ffffff;
+      --text: #222;
+      --muted: #777;
+      --accent: #4a7c59;
+      --danger: #c0392b;
+      --border: #ddd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 16px;
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 16px;
+    }
+    h1 { grid-column: 1 / -1; margin: 0; font-size: 1.6rem; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      margin-bottom: 10px;
+      background: #fff;
+    }
+    textarea { min-height: 260px; resize: vertical; }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+    }
+    button.secondary { background: #888; }
+    button.danger { background: var(--danger); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .note-item {
+      padding: 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      margin-bottom: 6px;
+    }
+    .note-item:hover { background: #f0f0ea; }
+    .note-item.active { border-color: var(--accent); background: #eaf2ec; }
+    .note-title {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .note-date { font-size: 0.8rem; color: var(--muted); }
+    .list { max-height: 60vh; overflow-y: auto; }
+    .empty { color: var(--muted); text-align: center; padding: 24px 0; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Notlarım</h1>
+
+    <aside class="panel">
+      <input id="search" type="search" placeholder="Notlarda ara...">
+      <div id="list" class="list"></div>
+    </aside>
+
+    <main class="panel">
+      <input id="title" type="text" placeholder="Başlık">
+      <textarea id="body" placeholder="Notunuzu buraya yazın..."></textarea>
+      <div class="actions">
+        <button id="newBtn" class="secondary">Yeni not</button>
+        <button id="deleteBtn" class="danger" disabled>Sil</button>
+        <button id="saveBtn">Kaydet</button>
+      </div>
+      <div class="hint">Kısayol: Ctrl+S (Mac'te Cmd+S) ile kaydedebilirsiniz.</div>
+    </main>
+  </div>
+
+  <script>
+    const KEY = "notlar-v1";
+
+    const searchEl = document.getElementById("search");
+    const listEl = document.getElementById("list");
+    const titleEl = document.getElementById("title");
+    const bodyEl = document.getElementById("body");
+    const newBtn = document.getElementById("newBtn");
+    const deleteBtn = document.getElementById("deleteBtn");
+    const saveBtn = document.getElementById("saveBtn");
+
+    let notes = load();
+    let selectedId = null;
+
+    function load() {
+      try {
+        return JSON.parse(localStorage.getItem(KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function persist() {
+      localStorage.setItem(KEY, JSON.stringify(notes));
+    }
+
+    function renderList() {
+      const q = searchEl.value.trim().toLowerCase();
+      const filtered = notes
+        .filter(n => (n.title + " " + n.body).toLowerCase().includes(q))
+        .sort((a, b) => b.updated - a.updated);
+
+      listEl.innerHTML = "";
+
+      if (filtered.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = notes.length === 0 ? "Henüz not yok." : "Eşleşen not bulunamadı.";
+        listEl.appendChild(empty);
+        return;
+      }
+
+      for (const n of filtered) {
+        const item = document.createElement("div");
+        item.className = "note-item" + (n.id === selectedId ? " active" : "");
+
+        const title = document.createElement("div");
+        title.className = "note-title";
+        title.textContent = n.title || "(başlıksız)";
+
+        const date = document.createElement("div");
+        date.className = "note-date";
+        date.textContent = new Date(n.updated).toLocaleString("tr-TR");
+
+        item.append(title, date);
+        item.addEventListener("click", () => selectNote(n.id));
+        listEl.appendChild(item);
+      }
+    }
+
+    function selectNote(id) {
+      const n = notes.find(x => x.id === id);
+      if (!n) return;
+      selectedId = id;
+      titleEl.value = n.title;
+      bodyEl.value = n.body;
+      deleteBtn.disabled = false;
+      renderList();
+    }
+
+    function clearForm() {
+      selectedId = null;
+      titleEl.value = "";
+      bodyEl.value = "";
+      deleteBtn.disabled = true;
+      renderList();
+      titleEl.focus();
+    }
+
+    function saveNote() {
+      const title = titleEl.value.trim();
+      const body = bodyEl.value;
+
+      if (!title && !body.trim()) {
+        alert("Boş not kaydedilemez.");
+        return;
+      }
+
+      if (selectedId) {
+        const n = notes.find(x => x.id === selectedId);
+        n.title = title;
+        n.body = body;
+        n.updated = Date.now();
+      } else {
+        const n = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+          title,
+          body,
+          updated: Date.now()
+        };
+        notes.push(n);
+        selectedId = n.id;
+        deleteBtn.disabled = false;
+      }
+
+      persist();
+      renderList();
+    }
+
+    function deleteNote() {
+      if (!selectedId) return;
+      if (!confirm("Bu notu silmek istediğinize emin misiniz?")) return;
+      notes = notes.filter(x => x.id !== selectedId);
+      persist();
+      clearForm();
+    }
+
+    saveBtn.addEventListener("click", saveNote);
+    newBtn.addEventListener("click", clearForm);
+    deleteBtn.addEventListener("click", deleteNote);
+    searchEl.addEventListener("input", renderList);
+
+    document.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveNote();
+      }
+    });
+
+    renderList();
+  </script>
+</body>
+</html>
